@@ -163,6 +163,109 @@ def test_add_book_stores_sql_metacharacters_literally(client: TestClient) -> Non
     assert [book["title"] for book in client.get(BOOKS_URL).json()] == [title]
 
 
+def test_update_book_returns_updated_record(client: TestClient) -> None:
+    created = create_book(client)
+
+    response = client.put(
+        f"{BOOKS_URL}/{created['id']}",
+        json={"title": "Emma", "author": "Jane Austen", "status": "Finished"},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "id": created["id"],
+        "title": "Emma",
+        "author": "Jane Austen",
+        "status": "Finished",
+    }
+    assert client.get(BOOKS_URL).json() == [response.json()]
+
+
+def test_update_book_only_changes_the_target(client: TestClient) -> None:
+    other = create_book(client, title="Other")
+    target = create_book(client, title="Target")
+
+    client.put(f"{BOOKS_URL}/{target['id']}", json={"title": "Changed", "author": "Someone"})
+
+    books = {book["id"]: book for book in client.get(BOOKS_URL).json()}
+    assert books[other["id"]] == other
+    assert books[target["id"]]["title"] == "Changed"
+
+
+def test_update_book_strips_whitespace_and_defaults_status(client: TestClient) -> None:
+    created = create_book(client, status="Reading")
+
+    response = client.put(
+        f"{BOOKS_URL}/{created['id']}",
+        json={"title": "  Emma ", "author": " Jane Austen  ", "status": "   "},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["title"] == "Emma"
+    assert response.json()["author"] == "Jane Austen"
+    assert response.json()["status"] == "Want to Read"
+
+
+@pytest.mark.parametrize(
+    ("payload", "detail"),
+    [
+        ({}, None),
+        ({"title": "Emma"}, None),
+        ({"title": "", "author": "Jane Austen"}, None),
+        ({"title": "x" * 201, "author": "Jane Austen"}, None),
+        ({"title": "Emma", "author": "x" * 121}, None),
+        ({"title": "Emma", "author": "Jane Austen", "status": "x" * 41}, None),
+        ({"title": "   ", "author": "Jane Austen"}, "Title and author are required."),
+        ({"title": "Emma", "author": "   "}, "Title and author are required."),
+    ],
+    ids=[
+        "empty-body",
+        "missing-author",
+        "empty-title",
+        "title-too-long",
+        "author-too-long",
+        "status-too-long",
+        "whitespace-title",
+        "whitespace-author",
+    ],
+)
+def test_update_book_rejects_invalid_payload(
+    client: TestClient, payload: dict, detail: str | None
+) -> None:
+    created = create_book(client)
+
+    response = client.put(f"{BOOKS_URL}/{created['id']}", json=payload)
+
+    assert response.status_code == 422
+    if detail is not None:
+        assert response.json()["detail"] == detail
+    assert client.get(BOOKS_URL).json() == [created]
+
+
+def test_update_missing_book_returns_404(client: TestClient) -> None:
+    response = client.put(f"{BOOKS_URL}/9999", json={"title": "Emma", "author": "Jane Austen"})
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Book not found."
+    assert client.get(BOOKS_URL).json() == []
+
+
+def test_update_with_non_integer_id_returns_422(client: TestClient) -> None:
+    response = client.put(f"{BOOKS_URL}/abc", json={"title": "Emma", "author": "Jane Austen"})
+
+    assert response.status_code == 422
+
+
+def test_update_book_stores_sql_metacharacters_literally(client: TestClient) -> None:
+    created = create_book(client)
+    title = "x'); DROP TABLE books;--"
+
+    response = client.put(f"{BOOKS_URL}/{created['id']}", json={"title": title, "author": "A"})
+
+    assert response.status_code == 200
+    assert [book["title"] for book in client.get(BOOKS_URL).json()] == [title]
+
+
 def test_delete_book_removes_it(client: TestClient) -> None:
     keep = create_book(client, title="Keep")
     remove = create_book(client, title="Remove")

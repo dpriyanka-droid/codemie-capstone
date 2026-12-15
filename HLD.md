@@ -19,4 +19,4 @@
 
 ## Current scope
 
-Books can be listed, added, and removed. Editing and sorting are not implemented.
+Books can be listed, added, edited, and removed. Sorting is not implemented.

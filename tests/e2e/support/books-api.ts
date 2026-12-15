@@ -26,6 +26,10 @@ export class BooksApi {
     return this.request.post('/api/books', { data: payload as object });
   }
 
+  updateRaw(id: number | string, payload: unknown): Promise<APIResponse> {
+    return this.request.put(`/api/books/${id}`, { data: payload as object });
+  }
+
   removeRaw(id: number | string): Promise<APIResponse> {
     return this.request.delete(`/api/books/${id}`);
   }
@@ -40,6 +44,12 @@ export class BooksApi {
   async create(book: NewBook): Promise<Book> {
     const response = await this.createRaw(book);
     expect(response.status(), await response.text()).toBe(201);
+    return response.json();
+  }
+
+  async update(id: number, book: NewBook): Promise<Book> {
+    const response = await this.updateRaw(id, book);
+    expect(response.status(), await response.text()).toBe(200);
     return response.json();
   }
 

@@ -9,6 +9,7 @@
 - `GET /` serves the frontend page.
 - `GET /api/books` returns books ordered by newest ID first.
 - `POST /api/books` validates and inserts a book, then returns the created record.
+- `PUT /api/books/{book_id}` replaces a book's `title`, `author`, and `status` using the same body and validation as `POST` (shared `clean_book` helper), returns the updated record, or returns `404` if the book does not exist.
 - `DELETE /api/books/{book_id}` removes a book or returns `404` if it does not exist.
 - SQL statements use parameters for book values and IDs.
 
@@ -16,10 +17,10 @@
 
 - `static/index.html` contains the add-book form and book list.
 - `static/style.css` styles the page and adapts the form for narrow screens.
-- `static/app.js` loads the list, submits new books, and removes books through the API.
+- `static/app.js` loads the list, submits new books, edits books, and removes books through the API. Each card has an Edit button that loads the book into the form (heading becomes "Edit book", submit becomes "Save changes", and a Cancel button appears); saving sends `PUT`, and the form returns to add mode afterwards.
 - The list displays each book's title, author, and reading status.
 - API failures are displayed in the page's status message.
-- Validation errors (`422`) from adding a book show the server's specific message; a `404` on remove refreshes the list and reports that the book was already removed.
+- Validation errors (`422`) from adding or saving a book show the server's specific message; a `404` on remove or save refreshes the list and reports that the book was already removed.
 
 ## Testing and CI
 

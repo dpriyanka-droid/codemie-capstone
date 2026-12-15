@@ -41,6 +41,15 @@ class BookCreate(BaseModel):
     status: str = Field(default="Want to Read", max_length=40)
 
 
+def clean_book(book: BookCreate) -> tuple[str, str, str]:
+    """Return the trimmed (title, author, status), rejecting blank required fields."""
+    title = book.title.strip()
+    author = book.author.strip()
+    if not title or not author:
+        raise HTTPException(status_code=422, detail="Title and author are required.")
+    return title, author, book.status.strip() or "Want to Read"
+
+
 @app.get("/")
 def home() -> FileResponse:
     return FileResponse(BASE_DIR / "static" / "index.html")
@@ -58,20 +67,35 @@ def list_books() -> list[dict[str, int | str]]:
 
 @app.post("/api/books", status_code=201)
 def add_book(book: BookCreate) -> dict[str, int | str]:
-    title = book.title.strip()
-    author = book.author.strip()
-    if not title or not author:
-        raise HTTPException(status_code=422, detail="Title and author are required.")
+    title, author, status = clean_book(book)
 
     with closing(sqlite3.connect(DATABASE_PATH)) as connection, connection:
         connection.row_factory = sqlite3.Row
         cursor = connection.execute(
             "INSERT INTO books (title, author, status) VALUES (?, ?, ?)",
-            (title, author, book.status.strip() or "Want to Read"),
+            (title, author, status),
         )
         row = connection.execute(
             "SELECT id, title, author, status FROM books WHERE id = ?",
             (cursor.lastrowid,),
+        ).fetchone()
+    return dict(row)
+
+
+@app.put("/api/books/{book_id}")
+def update_book(book_id: int, book: BookCreate) -> dict[str, int | str]:
+    title, author, status = clean_book(book)
+
+    with closing(sqlite3.connect(DATABASE_PATH)) as connection, connection:
+        connection.row_factory = sqlite3.Row
+        cursor = connection.execute(
+            "UPDATE books SET title = ?, author = ?, status = ? WHERE id = ?",
+            (title, author, status, book_id),
+        )
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Book not found.")
+        row = connection.execute(
+            "SELECT id, title, author, status FROM books WHERE id = ?", (book_id,)
         ).fetchone()
     return dict(row)
 

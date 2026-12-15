@@ -33,7 +33,10 @@
               <option>Finished</option>
             </select>
           </label>
-          <button type="submit">Add book</button>
+          <button id="submit-button" type="submit">Add book</button>
+          <button id="cancel-button" class="secondary-button" type="button" hidden>
+            Cancel
+          </button>
         </form>
         <p id="message" class="message" role="status"></p>
       </section>
@@ -46,7 +49,7 @@
         <div id="book-list" class="book-list" aria-live="polite"></div>
       </section>
 
-      <p class="note">Editing and sorting are not here yet.</p>
+      <p class="note">Sorting is not here yet.</p>
     </main>
     <script src="/static/app.js" defer></script>
   </body>

@@ -27,7 +27,7 @@ test.describe('Book list UI', { tag: '@ui' }, () => {
       await expect(booksPage.statusSelect.locator('option')).toHaveText([...READING_STATUSES]);
     });
 
-    test('states that editing and sorting are not available and offers no such controls', async ({
+    test('states that sorting is not available and offers no sort control', async ({
       booksPage,
       booksApi,
     }) => {
@@ -35,8 +35,9 @@ test.describe('Book list UI', { tag: '@ui' }, () => {
       await booksPage.goto();
 
       await expect(booksPage.note).toBeVisible();
-      await expect(booksPage.page.getByRole('button', { name: /edit|sort/i })).toHaveCount(0);
-      await expect(booksPage.page.getByRole('button')).toHaveText(['Add book', 'Remove']);
+      await expect(booksPage.page.getByRole('button', { name: /sort/i })).toHaveCount(0);
+      await expect(booksPage.page.getByRole('button')).toHaveText(['Add book', 'Edit', 'Remove']);
+      await expect(booksPage.cancelButton).toBeHidden();
     });
 
     test('lists books that already exist, newest first', async ({ booksPage, booksApi }) => {
@@ -293,6 +294,122 @@ test.describe('Book list UI', { tag: '@ui' }, () => {
 
       await expect(booksPage.message).not.toBeEmpty();
       await expect(booksPage.cards).toHaveCount(0);
+    });
+  });
+
+  test.describe('edit a book', () => {
+    test('loads the book into the form and saves the changes', { tag: '@smoke' }, async ({
+      booksPage,
+      booksApi,
+    }) => {
+      const book = await booksApi.create(DUNE);
+      await booksApi.create(EMMA);
+      await booksPage.goto();
+
+      await booksPage.startEdit(DUNE.title);
+
+      await expect(booksPage.titleInput).toHaveValue(DUNE.title);
+      await expect(booksPage.authorInput).toHaveValue(DUNE.author);
+      await expect(booksPage.statusSelect).toHaveValue('Reading');
+      await expect(booksPage.page.getByRole('heading', { level: 2, name: 'Edit book' })).toBeVisible();
+      await expect(booksPage.addButton).toHaveCount(0);
+
+      await booksPage.titleInput.fill('Dune Messiah');
+      await booksPage.statusSelect.selectOption('Finished');
+      await booksPage.saveButton.click();
+
+      await booksPage.expectCard({ ...DUNE, title: 'Dune Messiah', status: 'Finished' });
+      await expect(booksPage.card(DUNE.title)).toHaveCount(0);
+      await expect(booksPage.count).toHaveText('2 books');
+      await expect(booksPage.addButton).toBeVisible();
+      await expect(booksPage.titleInput).toBeEmpty();
+      await expect(booksPage.message).toBeEmpty();
+      expect((await booksApi.list()).find((item) => item.id === book.id)?.title).toBe('Dune Messiah');
+    });
+
+    test('cancel leaves the book unchanged and restores the add form', async ({ booksPage, booksApi }) => {
+      await booksApi.create(DUNE);
+      await booksPage.goto();
+      await booksPage.startEdit(DUNE.title);
+      await booksPage.titleInput.fill('Something else');
+
+      await booksPage.cancelButton.click();
+
+      await expect(booksPage.addButton).toBeVisible();
+      await expect(booksPage.cancelButton).toBeHidden();
+      await expect(booksPage.titleInput).toBeEmpty();
+      await booksPage.expectCard({ ...DUNE, status: 'Reading' });
+    });
+
+    test('shows the server validation error and keeps edit mode', async ({ booksPage, booksApi }) => {
+      await booksApi.create(DUNE);
+      await booksPage.goto();
+
+      await booksPage.editBook(DUNE.title, { title: '   ', author: 'Someone' });
+
+      await expect(booksPage.message).toHaveText('Title and author are required.');
+      await expect(booksPage.saveButton).toBeVisible();
+      await expect(booksPage.authorInput).toHaveValue('Someone');
+      expect((await booksApi.list())[0]).toMatchObject(DUNE);
+    });
+
+    test('refreshes the list and explains when the book was removed elsewhere (404)', async ({
+      booksPage,
+      booksApi,
+    }) => {
+      const book = await booksApi.create(DUNE);
+      await booksPage.goto();
+      await booksPage.startEdit(DUNE.title);
+      await booksApi.remove(book.id);
+
+      await booksPage.saveButton.click();
+
+      await expect(booksPage.message).toHaveText('This book was already removed.');
+      await expect(booksPage.emptyState).toBeVisible();
+      await expect(booksPage.addButton).toBeVisible();
+    });
+
+    test('shows an error and keeps edit mode when the server fails', async ({ booksPage, booksApi }) => {
+      await booksApi.create(DUNE);
+      await booksPage.goto();
+      await booksPage.page.route('**/api/books/*', (route) =>
+        route.request().method() === 'PUT'
+          ? route.fulfill({ status: 500, json: { detail: 'boom' } })
+          : route.fallback(),
+      );
+
+      await booksPage.editBook(DUNE.title, { title: 'Changed', author: 'Someone' });
+
+      await expect(booksPage.message).toHaveText('Could not save this book.');
+      await expect(booksPage.saveButton).toBeVisible();
+      expect((await booksApi.list())[0]).toMatchObject(DUNE);
+    });
+
+    test('removing the book being edited returns the form to add mode', async ({ booksPage, booksApi }) => {
+      await booksApi.create(DUNE);
+      await booksPage.goto();
+      await booksPage.startEdit(DUNE.title);
+
+      await booksPage.removeBook(DUNE.title);
+
+      await expect(booksPage.emptyState).toBeVisible();
+      await expect(booksPage.addButton).toBeVisible();
+      await expect(booksPage.titleInput).toBeEmpty();
+    });
+
+    test('keeps a non-standard status when editing other fields', async ({ booksPage, booksApi }) => {
+      await booksApi.create({ title: 'Odd', author: 'A', status: 'Abandoned' });
+      await booksPage.goto();
+
+      await booksPage.startEdit('Odd');
+      await expect(booksPage.statusSelect).toHaveValue('Abandoned');
+      await booksPage.authorInput.fill('B');
+      await booksPage.saveButton.click();
+
+      await booksPage.expectCard({ title: 'Odd', author: 'B', status: 'Abandoned' });
+      await booksPage.startEdit('Odd');
+      await booksPage.cancelButton.click();
+      await expect(booksPage.statusSelect.locator('option')).toHaveText([...READING_STATUSES]);
     });
   });
 

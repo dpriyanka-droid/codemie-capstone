@@ -166,6 +166,37 @@ test.describe('Books API', { tag: '@api' }, () => {
     });
   });
 
+  test.describe('PUT /api/books/{id}', () => {
+    test('updates a book and returns it (200)', { tag: '@smoke' }, async ({ booksApi }) => {
+      const book = await booksApi.create(DUNE);
+
+      const response = await booksApi.updateRaw(book.id, { ...EMMA, title: ' Emma ' });
+
+      expect(response.status()).toBe(200);
+      expect(await response.json()).toEqual({ id: book.id, ...EMMA });
+      expect(await booksApi.list()).toEqual([{ id: book.id, ...EMMA }]);
+    });
+
+    test('returns 422 for invalid input and leaves the book unchanged', async ({ booksApi }) => {
+      const book = await booksApi.create(DUNE);
+      const tooLong = { title: 'T', author: 'A'.repeat(LIMITS.author + 1) };
+
+      expect((await booksApi.updateRaw(book.id, { title: '', author: 'A' })).status()).toBe(422);
+      expect((await booksApi.updateRaw(book.id, { title: '   ', author: 'A' })).status()).toBe(422);
+      expect((await booksApi.updateRaw(book.id, tooLong)).status()).toBe(422);
+
+      expect(await booksApi.list()).toEqual([book]);
+    });
+
+    test('returns 404 for an unknown id and 422 for a non-integer id', async ({ booksApi }) => {
+      const missing = await booksApi.updateRaw(999_999, EMMA);
+      expect(missing.status()).toBe(404);
+      expect((await missing.json()).detail).toBe('Book not found.');
+
+      expect((await booksApi.updateRaw('abc', EMMA)).status()).toBe(422);
+    });
+  });
+
   test.describe('service contract', () => {
     test('serves the frontend page and static assets', async ({ request }) => {
       const home = await request.get('/');

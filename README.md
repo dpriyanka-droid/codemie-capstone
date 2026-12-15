@@ -2,7 +2,18 @@
 
 A deliberately small book list app built with HTML, CSS, and JavaScript, a FastAPI backend, and SQLite 3.
 
-It can list books, add a book, and remove a book. Editing, sorting, and other library features are intentionally left unfinished.
+It can list books, add a book, edit a book, and remove a book. Sorting and other library features are intentionally left unfinished.
+
+## API
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/api/books` | List books, newest first |
+| `POST` | `/api/books` | Add a book (`201`) |
+| `PUT` | `/api/books/{book_id}` | Replace a book's `title`, `author`, and `status` (`200`); `404` if it does not exist |
+| `DELETE` | `/api/books/{book_id}` | Remove a book (`204`); `404` if it does not exist |
+
+Add and edit share the same body and validation: `title` (1-200 characters), `author` (1-120), optional `status` (up to 40, defaults to `Want to Read`); values are trimmed and blank title or author returns `422`.
 
 ## Run locally
 

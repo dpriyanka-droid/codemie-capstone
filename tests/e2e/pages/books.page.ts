@@ -13,6 +13,8 @@ export class BooksPage {
   readonly authorInput: Locator;
   readonly statusSelect: Locator;
   readonly addButton: Locator;
+  readonly saveButton: Locator;
+  readonly cancelButton: Locator;
   readonly message: Locator;
   readonly count: Locator;
   readonly cards: Locator;
@@ -25,11 +27,13 @@ export class BooksPage {
     this.authorInput = page.getByLabel('Author', { exact: true });
     this.statusSelect = page.getByLabel('Reading status');
     this.addButton = page.getByRole('button', { name: 'Add book' });
+    this.saveButton = page.getByRole('button', { name: 'Save changes' });
+    this.cancelButton = page.getByRole('button', { name: 'Cancel' });
     this.message = page.getByRole('status');
     this.count = page.locator('#book-count');
     this.cards = page.getByRole('article');
     this.emptyState = page.getByText('No books yet. Add one above to get started.');
-    this.note = page.getByText('Editing and sorting are not here yet.');
+    this.note = page.getByText('Sorting is not here yet.');
   }
 
   async goto(): Promise<void> {
@@ -57,6 +61,17 @@ export class BooksPage {
   async addBook(book: NewBook): Promise<void> {
     await this.fillForm(book);
     await this.addButton.click();
+  }
+
+  /** Loads the book into the form; the submit button then reads "Save changes". */
+  async startEdit(title: string): Promise<void> {
+    await this.card(title).getByRole('button', { name: 'Edit' }).click();
+  }
+
+  async editBook(title: string, changes: NewBook): Promise<void> {
+    await this.startEdit(title);
+    await this.fillForm(changes);
+    await this.saveButton.click();
   }
 
   async removeBook(title: string): Promise<void> {
