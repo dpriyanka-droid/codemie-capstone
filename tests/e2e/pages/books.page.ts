@@ -43,6 +43,11 @@ export class BooksPage {
     await expect(this.count).toHaveText(/^\d+ books?$/);
   }
 
+  /** The form heading, which reads "Add a book" or "Edit book" depending on the mode. */
+  formHeading(name: 'Add a book' | 'Edit book'): Locator {
+    return this.page.getByRole('heading', { level: 2, name });
+  }
+
   /** Card for a book, matched by exact title heading. */
   card(title: string): Locator {
     return this.cards.filter({

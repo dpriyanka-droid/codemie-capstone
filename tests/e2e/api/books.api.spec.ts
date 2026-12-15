@@ -195,6 +195,146 @@ test.describe('Books API', { tag: '@api' }, () => {
 
       expect((await booksApi.updateRaw('abc', EMMA)).status()).toBe(422);
     });
+
+    test('trims title, author and status', async ({ booksApi }) => {
+      const book = await booksApi.create(DUNE);
+
+      const updated = await booksApi.update(book.id, {
+        title: ' Emma ',
+        author: ' Austen ',
+        status: ' Finished ',
+      });
+
+      expect(updated).toEqual({ id: book.id, title: 'Emma', author: 'Austen', status: 'Finished' });
+      expect(await booksApi.list()).toEqual([updated]);
+    });
+
+    test('resets the status to the default when it is blank or omitted', async ({ booksApi }) => {
+      const book = await booksApi.create(EMMA);
+
+      const blank = await booksApi.update(book.id, { ...EMMA, status: '   ' });
+      expect(blank.status).toBe(DEFAULT_STATUS);
+
+      await booksApi.update(book.id, EMMA);
+      const omitted = await booksApi.update(book.id, { title: 'Emma', author: 'Jane Austen' });
+      expect(omitted.status).toBe(DEFAULT_STATUS);
+    });
+
+    test('accepts values exactly at the maximum lengths', async ({ booksApi }) => {
+      const book = await booksApi.create(DUNE);
+      const payload = {
+        title: 'T'.repeat(LIMITS.title),
+        author: 'A'.repeat(LIMITS.author),
+        status: 'S'.repeat(LIMITS.status),
+      };
+
+      expect(await booksApi.update(book.id, payload)).toEqual({ id: book.id, ...payload });
+    });
+
+    test('stores a non-standard status as given', async ({ booksApi }) => {
+      const book = await booksApi.create(DUNE);
+
+      const updated = await booksApi.update(book.id, { ...DUNE, status: 'Abandoned' });
+
+      expect(updated.status).toBe('Abandoned');
+      expect(await booksApi.list()).toEqual([updated]);
+    });
+
+    test('round-trips unicode text', async ({ booksApi }) => {
+      const book = await booksApi.create(DUNE);
+
+      const updated = await booksApi.update(book.id, { title: 'Les Misérables 悲惨世界', author: 'Çelik' });
+
+      expect((await booksApi.list())[0]).toEqual(updated);
+    });
+
+    test('changes only the targeted book and keeps ids and order', async ({ booksApi }) => {
+      const first = await booksApi.create({ title: 'First', author: 'A' });
+      const middle = await booksApi.create({ title: 'Middle', author: 'B' });
+      const last = await booksApi.create({ title: 'Last', author: 'C', status: 'Finished' });
+
+      const updated = await booksApi.update(middle.id, { title: 'Changed', author: 'Z', status: 'Reading' });
+
+      expect(updated.id).toBe(middle.id);
+      expect(await booksApi.list()).toEqual([last, updated, first]);
+    });
+
+    test('is idempotent when the same payload is sent twice', async ({ booksApi }) => {
+      const book = await booksApi.create(DUNE);
+
+      const once = await booksApi.update(book.id, EMMA);
+      const twice = await booksApi.update(book.id, EMMA);
+
+      expect(twice).toEqual(once);
+      expect(await booksApi.list()).toEqual([once]);
+    });
+
+    test('rejects a whitespace-only author with a clear message and leaves the book unchanged', async ({
+      booksApi,
+    }) => {
+      const book = await booksApi.create(DUNE);
+
+      const response = await booksApi.updateRaw(book.id, { title: 'Emma', author: '   ' });
+
+      expect(response.status()).toBe(422);
+      expect((await response.json()).detail).toBe('Title and author are required.');
+      expect(await booksApi.list()).toEqual([book]);
+    });
+
+    const invalidUpdates: Array<[string, unknown]> = [
+      ['empty object', {}],
+      ['missing title', { author: 'Jane Austen' }],
+      ['missing author', { title: 'Emma' }],
+      ['title one over limit', { title: 'T'.repeat(LIMITS.title + 1), author: 'A' }],
+      ['status one over limit', { title: 'T', author: 'A', status: 'S'.repeat(LIMITS.status + 1) }],
+      ['non-string title', { title: 123, author: 'A' }],
+      ['null author', { title: 'T', author: null }],
+    ];
+    for (const [name, payload] of invalidUpdates) {
+      test(`rejects invalid payload: ${name} (422) and leaves the book unchanged`, async ({ booksApi }) => {
+        const book = await booksApi.create(DUNE);
+
+        const response = await booksApi.updateRaw(book.id, payload);
+
+        expect(response.status()).toBe(422);
+        expect(await booksApi.list()).toEqual([book]);
+      });
+    }
+
+    test('rejects a non-JSON body (422)', async ({ request, booksApi }) => {
+      const book = await booksApi.create(DUNE);
+
+      const response = await request.put(`/api/books/${book.id}`, {
+        headers: { 'Content-Type': 'application/json' },
+        data: '{not json',
+      });
+
+      expect(response.status()).toBe(422);
+      expect(await booksApi.list()).toEqual([book]);
+    });
+
+    test('returns 404 for a deleted book and does not recreate it', async ({ booksApi }) => {
+      const book = await booksApi.create(DUNE);
+      await booksApi.remove(book.id);
+
+      const response = await booksApi.updateRaw(book.id, EMMA);
+
+      expect(response.status()).toBe(404);
+      expect((await response.json()).detail).toBe('Book not found.');
+      expect(await booksApi.list()).toEqual([]);
+    });
+
+    test('returns 404 for id 0 and 422 for a fractional id', async ({ booksApi }) => {
+      expect((await booksApi.updateRaw(0, EMMA)).status()).toBe(404);
+      expect((await booksApi.updateRaw('1.5', EMMA)).status()).toBe(422);
+      expect(await booksApi.list()).toEqual([]);
+    });
+
+    test('validates the body before looking up the id (422, not 404)', async ({ booksApi }) => {
+      const response = await booksApi.updateRaw(999_999, { title: '   ', author: 'A' });
+
+      expect(response.status()).toBe(422);
+    });
   });
 
   test.describe('service contract', () => {

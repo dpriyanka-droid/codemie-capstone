@@ -411,6 +411,251 @@ test.describe('Book list UI', { tag: '@ui' }, () => {
       await booksPage.cancelButton.click();
       await expect(booksPage.statusSelect.locator('option')).toHaveText([...READING_STATUSES]);
     });
+
+    for (const status of READING_STATUSES) {
+      test(`changes the status to "${status}" and persists it`, async ({ booksPage, booksApi }) => {
+        const from = READING_STATUSES.find((candidate) => candidate !== status) as string;
+        await booksApi.create({ title: 'Mover', author: 'A', status: from });
+        await booksPage.goto();
+
+        await booksPage.startEdit('Mover');
+        await expect(booksPage.statusSelect).toHaveValue(from);
+        await booksPage.statusSelect.selectOption(status);
+        await booksPage.saveButton.click();
+
+        await booksPage.expectCard({ title: 'Mover', author: 'A', status });
+        await expect(booksPage.formHeading('Add a book')).toBeVisible();
+        expect((await booksApi.list())[0].status).toBe(status);
+      });
+    }
+
+    test('persists the edit across a reload and leaves other books untouched', async ({
+      booksPage,
+      booksApi,
+    }) => {
+      const dune = await booksApi.create(DUNE);
+      const emma = await booksApi.create(EMMA);
+      const neuromancer = await booksApi.create({ ...NEUROMANCER, status: DEFAULT_STATUS });
+      await booksPage.goto();
+
+      await booksPage.editBook(EMMA.title, { title: 'Persuasion', author: 'Jane Austen', status: 'Reading' });
+      await expect(booksPage.card('Persuasion')).toBeVisible();
+      await booksPage.page.reload();
+
+      await expect(booksPage.cards).toHaveCount(3);
+      expect(await booksPage.cardTitles()).toEqual([neuromancer.title, 'Persuasion', dune.title]);
+      await booksPage.expectCard({ title: 'Persuasion', author: 'Jane Austen', status: 'Reading' });
+      expect(await booksApi.list()).toEqual([
+        neuromancer,
+        { id: emma.id, title: 'Persuasion', author: 'Jane Austen', status: 'Reading' },
+        dune,
+      ]);
+    });
+
+    test('trims surrounding whitespace in the edited values', async ({ booksPage, booksApi }) => {
+      await booksApi.create(DUNE);
+      await booksPage.goto();
+
+      await booksPage.editBook(DUNE.title, { title: '  Dune Messiah ', author: '  Herbert  ' });
+
+      await booksPage.expectCard({ title: 'Dune Messiah', author: 'Herbert', status: 'Reading' });
+      expect((await booksApi.list())[0]).toMatchObject({ title: 'Dune Messiah', author: 'Herbert' });
+    });
+
+    test('shows an error and keeps edit mode when the author is whitespace only', async ({
+      booksPage,
+      booksApi,
+    }) => {
+      await booksApi.create(DUNE);
+      await booksPage.goto();
+
+      await booksPage.editBook(DUNE.title, { title: 'Changed', author: '   ' });
+
+      await expect(booksPage.message).toHaveText('Title and author are required.');
+      await expect(booksPage.saveButton).toBeVisible();
+      await expect(booksPage.formHeading('Edit book')).toBeVisible();
+      await expect(booksPage.titleInput).toHaveValue('Changed');
+      expect((await booksApi.list())[0]).toMatchObject(DUNE);
+    });
+
+    test('server still rejects an over-length title when editing with maxlength bypassed', async ({
+      booksPage,
+      booksApi,
+    }) => {
+      await booksApi.create(DUNE);
+      await booksPage.goto();
+      await booksPage.startEdit(DUNE.title);
+      await booksPage.titleInput.evaluate((el: HTMLInputElement) => el.removeAttribute('maxlength'));
+
+      await booksPage.titleInput.fill('T'.repeat(LIMITS.title + 1));
+      await booksPage.saveButton.click();
+
+      await expect(booksPage.message).toHaveText('Title: String should have at most 200 characters');
+      await expect(booksPage.saveButton).toBeVisible();
+      expect((await booksApi.list())[0]).toMatchObject(DUNE);
+    });
+
+    test('clears the error and returns to add mode after a corrected save', async ({
+      booksPage,
+      booksApi,
+    }) => {
+      await booksApi.create(DUNE);
+      await booksPage.goto();
+      await booksPage.editBook(DUNE.title, { title: '   ', author: 'Someone' });
+      await expect(booksPage.message).toHaveText('Title and author are required.');
+
+      await booksPage.titleInput.fill('Dune Messiah');
+      await booksPage.saveButton.click();
+
+      await expect(booksPage.card('Dune Messiah')).toBeVisible();
+      await expect(booksPage.message).toBeEmpty();
+      await expect(booksPage.formHeading('Add a book')).toBeVisible();
+      await expect(booksPage.cancelButton).toBeHidden();
+      await expect(booksPage.statusSelect).toHaveValue(DEFAULT_STATUS);
+    });
+
+    test('cancel clears the error and restores the add form, so the next submit creates a new book', async ({
+      booksPage,
+      booksApi,
+    }) => {
+      const dune = await booksApi.create(DUNE);
+      await booksPage.goto();
+      await booksPage.editBook(DUNE.title, { title: '   ', author: 'Someone' });
+      await expect(booksPage.message).toHaveText('Title and author are required.');
+
+      await booksPage.cancelButton.click();
+
+      await expect(booksPage.formHeading('Add a book')).toBeVisible();
+      await expect(booksPage.formHeading('Edit book')).toHaveCount(0);
+      await expect(booksPage.message).toBeEmpty();
+      await expect(booksPage.titleInput).toBeEmpty();
+      await expect(booksPage.authorInput).toBeEmpty();
+      await expect(booksPage.statusSelect).toHaveValue(DEFAULT_STATUS);
+
+      await booksPage.addBook(NEUROMANCER);
+
+      await expect(booksPage.count).toHaveText('2 books');
+      await booksPage.expectCard({ ...NEUROMANCER, status: DEFAULT_STATUS });
+      await booksPage.expectCard({ ...DUNE, status: 'Reading' });
+      expect(await booksApi.list()).toContainEqual(dune);
+    });
+
+    test('starting an edit clears a stale error message', async ({ booksPage, booksApi }) => {
+      await booksApi.create(DUNE);
+      await booksPage.goto();
+      await booksPage.addBook({ title: '   ', author: 'Someone' });
+      await expect(booksPage.message).toHaveText('Title and author are required.');
+
+      await booksPage.startEdit(DUNE.title);
+
+      await expect(booksPage.message).toBeEmpty();
+    });
+
+    test('switching to another book discards unsaved changes and loads that book', async ({
+      booksPage,
+      booksApi,
+    }) => {
+      const dune = await booksApi.create(DUNE);
+      const emma = await booksApi.create(EMMA);
+      await booksPage.goto();
+      await booksPage.startEdit(DUNE.title);
+      await booksPage.titleInput.fill('Unsaved change');
+
+      await booksPage.startEdit(EMMA.title);
+
+      await expect(booksPage.titleInput).toHaveValue(EMMA.title);
+      await expect(booksPage.authorInput).toHaveValue(EMMA.author);
+      await expect(booksPage.statusSelect).toHaveValue('Finished');
+      await expect(booksPage.formHeading('Edit book')).toBeVisible();
+
+      await booksPage.saveButton.click();
+
+      await expect(booksPage.formHeading('Add a book')).toBeVisible();
+      await expect(booksPage.count).toHaveText('2 books');
+      expect(await booksApi.list()).toEqual([emma, dune]);
+    });
+
+    test('edits only the clicked card when titles are duplicated', async ({ booksPage, booksApi }) => {
+      const older = await booksApi.create({ title: 'Twin', author: 'Older' });
+      const newer = await booksApi.create({ title: 'Twin', author: 'Newer' });
+      await booksPage.goto();
+      await expect(booksPage.cards).toHaveCount(2);
+
+      await booksPage.cards.filter({ hasText: 'by Newer' }).getByRole('button', { name: 'Edit' }).click();
+      await expect(booksPage.authorInput).toHaveValue('Newer');
+      await booksPage.authorInput.fill('Edited');
+      await booksPage.saveButton.click();
+
+      await expect(booksPage.cards.filter({ hasText: 'by Edited' })).toHaveCount(1);
+      await expect(booksPage.cards.filter({ hasText: 'by Older' })).toHaveCount(1);
+      expect(await booksApi.list()).toEqual([{ ...newer, author: 'Edited' }, older]);
+    });
+
+    test('removing a different book keeps edit mode and the typed values', async ({
+      booksPage,
+      booksApi,
+    }) => {
+      await booksApi.create(DUNE);
+      await booksApi.create(EMMA);
+      await booksPage.goto();
+      await booksPage.startEdit(DUNE.title);
+      await booksPage.titleInput.fill('Half typed');
+
+      await booksPage.removeBook(EMMA.title);
+
+      await expect(booksPage.card(EMMA.title)).toHaveCount(0);
+      await expect(booksPage.formHeading('Edit book')).toBeVisible();
+      await expect(booksPage.titleInput).toHaveValue('Half typed');
+      await expect(booksPage.saveButton).toBeVisible();
+    });
+
+    test('offers a non-standard status only while that book is being edited', async ({
+      booksPage,
+      booksApi,
+    }) => {
+      await booksApi.create({ title: 'Odd', author: 'A', status: 'Abandoned' });
+      await booksApi.create(DUNE);
+      await booksPage.goto();
+
+      await booksPage.startEdit('Odd');
+      await expect(booksPage.statusSelect.locator('option')).toHaveText([...READING_STATUSES, 'Abandoned']);
+      await expect(booksPage.statusSelect).toHaveValue('Abandoned');
+
+      await booksPage.startEdit(DUNE.title);
+      await expect(booksPage.statusSelect.locator('option')).toHaveText([...READING_STATUSES]);
+      await expect(booksPage.statusSelect).toHaveValue('Reading');
+
+      await booksPage.startEdit('Odd');
+      await booksPage.cancelButton.click();
+      await expect(booksPage.statusSelect.locator('option')).toHaveText([...READING_STATUSES]);
+      await expect(booksPage.statusSelect).toHaveValue(DEFAULT_STATUS);
+    });
+
+    test('saving a non-standard status book unchanged keeps its status', async ({ booksPage, booksApi }) => {
+      const odd = await booksApi.create({ title: 'Odd', author: 'A', status: 'Abandoned' });
+      await booksPage.goto();
+
+      await booksPage.startEdit('Odd');
+      await booksPage.saveButton.click();
+
+      await expect(booksPage.formHeading('Add a book')).toBeVisible();
+      await booksPage.expectCard({ title: 'Odd', author: 'A', status: 'Abandoned' });
+      expect(await booksApi.list()).toEqual([odd]);
+    });
+
+    test('moves a non-standard status to a standard one', async ({ booksPage, booksApi }) => {
+      await booksApi.create({ title: 'Odd', author: 'A', status: 'Abandoned' });
+      await booksPage.goto();
+
+      await booksPage.startEdit('Odd');
+      await booksPage.statusSelect.selectOption('Finished');
+      await booksPage.saveButton.click();
+
+      await booksPage.expectCard({ title: 'Odd', author: 'A', status: 'Finished' });
+      await booksPage.page.reload();
+      await booksPage.expectCard({ title: 'Odd', author: 'A', status: 'Finished' });
+      await expect(booksPage.card('Odd')).not.toContainText('Abandoned');
+    });
   });
 
   test.describe('remove a book', () => {
