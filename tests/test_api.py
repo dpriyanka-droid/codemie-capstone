@@ -305,3 +305,92 @@ def test_unknown_route_returns_404(client: TestClient) -> None:
 
 def test_unsupported_method_returns_405(client: TestClient) -> None:
     assert client.put(BOOKS_URL, json={}).status_code == 405
+
+
+# --- Sorting (GET /api/books?sort=...&order=...) ---
+
+
+def seed_sortable_books(client: TestClient) -> None:
+    create_book(client, title="banana", author="Zed", status="Reading")
+    create_book(client, title="Apple", author="Yan", status="Finished")
+    create_book(client, title="cherry", author="Xia", status="Want to Read")
+
+
+def listed_titles(client: TestClient, query: str = "") -> list[str]:
+    response = client.get(f"{BOOKS_URL}{query}")
+    assert response.status_code == 200
+    return [book["title"] for book in response.json()]
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("?sort=title", ["Apple", "banana", "cherry"]),
+        ("?sort=title&order=asc", ["Apple", "banana", "cherry"]),
+        ("?sort=title&order=desc", ["cherry", "banana", "Apple"]),
+        ("?sort=author", ["cherry", "Apple", "banana"]),
+        ("?sort=author&order=desc", ["banana", "Apple", "cherry"]),
+        ("?sort=status", ["Apple", "banana", "cherry"]),
+        ("?sort=status&order=desc", ["cherry", "banana", "Apple"]),
+    ],
+)
+def test_list_books_sorts_by_requested_field(
+    client: TestClient, query: str, expected: list[str]
+) -> None:
+    seed_sortable_books(client)
+
+    assert listed_titles(client, query) == expected
+
+
+def test_sort_is_case_insensitive(client: TestClient) -> None:
+    create_book(client, title="b lower")
+    create_book(client, title="A upper")
+
+    assert listed_titles(client, "?sort=title") == ["A upper", "b lower"]
+
+
+def test_sort_ties_fall_back_to_newest_first(client: TestClient) -> None:
+    create_book(client, title="Same", author="One")
+    create_book(client, title="Same", author="Two")
+
+    response = client.get(f"{BOOKS_URL}?sort=title")
+
+    assert [book["author"] for book in response.json()] == ["Two", "One"]
+
+
+def test_sorted_list_keeps_the_same_fields(client: TestClient) -> None:
+    created = create_book(client)
+
+    assert client.get(f"{BOOKS_URL}?sort=title").json() == [created]
+
+
+def test_without_sort_params_order_is_newest_first(client: TestClient) -> None:
+    seed_sortable_books(client)
+
+    assert listed_titles(client) == ["cherry", "Apple", "banana"]
+    # order alone does not change the default newest-first listing.
+    assert listed_titles(client, "?order=desc") == ["cherry", "Apple", "banana"]
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "?sort=id",
+        "?sort=rating",
+        "?sort=",
+        "?sort=Title",
+        "?sort=title&order=up",
+        "?sort=title&order=",
+        "?sort=title&order=ASC",
+        "?sort=title;DROP TABLE books",
+        "?sort=title%20DESC,%20id",
+    ],
+)
+def test_list_books_rejects_invalid_sort_params(client: TestClient, query: str) -> None:
+    create_book(client)
+
+    response = client.get(f"{BOOKS_URL}{query}")
+
+    assert response.status_code == 422
+    # The books table is untouched by a rejected request.
+    assert len(client.get(BOOKS_URL).json()) == 1

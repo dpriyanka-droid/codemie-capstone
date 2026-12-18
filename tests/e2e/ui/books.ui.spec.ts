@@ -27,15 +27,21 @@ test.describe('Book list UI', { tag: '@ui' }, () => {
       await expect(booksPage.statusSelect.locator('option')).toHaveText([...READING_STATUSES]);
     });
 
-    test('states that sorting is not available and offers no sort control', async ({
-      booksPage,
-      booksApi,
-    }) => {
+    test('offers a sort control that defaults to newest first', async ({ booksPage, booksApi }) => {
       await booksApi.create(DUNE);
       await booksPage.goto();
 
-      await expect(booksPage.note).toBeVisible();
-      await expect(booksPage.page.getByRole('button', { name: /sort/i })).toHaveCount(0);
+      await expect(booksPage.sortSelect).toHaveValue('');
+      await expect(booksPage.sortSelect.locator('option')).toHaveText([
+        'Newest first',
+        'Title (A-Z)',
+        'Title (Z-A)',
+        'Author (A-Z)',
+        'Author (Z-A)',
+        'Status (A-Z)',
+        'Status (Z-A)',
+      ]);
+      await expect(booksPage.page.getByText('Sorting is not here yet.')).toHaveCount(0);
       await expect(booksPage.page.getByRole('button')).toHaveText(['Add book', 'Edit', 'Remove']);
       await expect(booksPage.cancelButton).toBeHidden();
     });
@@ -803,6 +809,46 @@ test.describe('Book list UI', { tag: '@ui' }, () => {
 
       await booksPage.removeBook(DUNE.title);
       await expect(booksPage.emptyState).toBeVisible();
+    });
+  });
+
+  test.describe('sorting', () => {
+    test.beforeEach(async ({ booksApi }) => {
+      await booksApi.create({ title: 'banana', author: 'Zed', status: 'Reading' });
+      await booksApi.create({ title: 'Apple', author: 'Yan', status: 'Finished' });
+      await booksApi.create({ title: 'cherry', author: 'Xia', status: 'Want to Read' });
+    });
+
+    test('sorts by title, author and status in both directions', async ({ booksPage }) => {
+      await booksPage.goto();
+
+      const expectations: [string, string[]][] = [
+        ['Title (A-Z)', ['Apple', 'banana', 'cherry']],
+        ['Title (Z-A)', ['cherry', 'banana', 'Apple']],
+        ['Author (A-Z)', ['cherry', 'Apple', 'banana']],
+        ['Author (Z-A)', ['banana', 'Apple', 'cherry']],
+        ['Status (A-Z)', ['Apple', 'banana', 'cherry']],
+        ['Status (Z-A)', ['cherry', 'banana', 'Apple']],
+        ['Newest first', ['cherry', 'Apple', 'banana']],
+      ];
+      for (const [option, titles] of expectations) {
+        await booksPage.sortBy(option);
+        await expect.poll(() => booksPage.cardTitles(), { message: option }).toEqual(titles);
+      }
+      await expect(booksPage.count).toHaveText('3 books');
+    });
+
+    test('keeps the chosen sort after adding and removing a book', async ({ booksPage }) => {
+      await booksPage.goto();
+      await booksPage.sortBy('Title (A-Z)');
+      await expect.poll(() => booksPage.cardTitles()).toEqual(['Apple', 'banana', 'cherry']);
+
+      await booksPage.addBook({ title: 'Avocado', author: 'Someone' });
+      await expect.poll(() => booksPage.cardTitles()).toEqual(['Apple', 'Avocado', 'banana', 'cherry']);
+
+      await booksPage.removeBook('banana');
+      await expect.poll(() => booksPage.cardTitles()).toEqual(['Apple', 'Avocado', 'cherry']);
+      await expect(booksPage.sortSelect).toHaveValue('title:asc');
     });
   });
 });

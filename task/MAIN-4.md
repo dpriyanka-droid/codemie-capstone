@@ -20,7 +20,7 @@
 - _Add progress notes here (commits, decisions, links to artifacts, etc.)._
 
 ## Checklist
-- [ ] Add pytest-based API tests (FastAPI TestClient)
-- [ ] Add CI pipeline (GitHub Actions) to run lint + tests on PR/push
-- [ ] Ensure CI uses correct base branch: `main`
+- [x] Add pytest-based API tests (FastAPI TestClient)
+- [x] Add CI pipeline (GitHub Actions) to run lint + tests on PR/push
+- [x] Ensure CI uses correct base branch: `main`
 - [ ] Update README / Confluence with final implementation details

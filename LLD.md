@@ -7,7 +7,7 @@
 - Database initialization creates a `books` table if it does not exist.
 - Each book has an auto-incrementing `id`, a required `title`, a required `author`, and a `status` that defaults to `Want to Read`.
 - `GET /` serves the frontend page.
-- `GET /api/books` returns books ordered by newest ID first.
+- `GET /api/books` returns books ordered by newest ID first. Optional query parameters `sort` (`title`, `author`, `status`) and `order` (`asc` default, `desc`) are validated as `Literal` types, so unknown values return `422`. The `ORDER BY` clause is looked up in a fixed whitelist (`ORDER_BY_CLAUSES`) keyed by the validated pair; request input is never interpolated into SQL. Text columns sort with `COLLATE NOCASE` and `id DESC` as tie-breaker; `order` is ignored without `sort`.
 - `POST /api/books` validates and inserts a book, then returns the created record.
 - `PUT /api/books/{book_id}` replaces a book's `title`, `author`, and `status` using the same body and validation as `POST` (shared `clean_book` helper), returns the updated record, or returns `404` if the book does not exist.
 - `DELETE /api/books/{book_id}` removes a book or returns `404` if it does not exist.
@@ -18,7 +18,7 @@
 - `static/index.html` contains the add-book form and book list.
 - `static/style.css` styles the page and adapts the form for narrow screens.
 - `static/app.js` loads the list, submits new books, edits books, and removes books through the API. Each card has an Edit button that loads the book into the form (heading becomes "Edit book", submit becomes "Save changes", and a Cancel button appears); saving sends `PUT`, and the form returns to add mode afterwards.
-- The list displays each book's title, author, and reading status.
+- The list displays each book's title, author, and reading status. A "Sort by" select above the list (Newest first, or title/author/status in either direction) reloads the list with the matching `sort` and `order` query; the choice is kept while books are added, edited, or removed.
 - API failures are displayed in the page's status message.
 - Validation errors (`422`) from adding or saving a book show the server's specific message; a `404` on remove or save refreshes the list and reports that the book was already removed.
 

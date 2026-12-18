@@ -28,6 +28,6 @@
 - [ ] Confirm PR base branch
 - [ ] Confirm scope constraint (code changes allowed)
 - [ ] Create PR from `MAIN-3` → base branch
-- [ ] Add pytest-based API tests
-- [ ] Add GitHub Actions CI workflow
-- [ ] Update documentation (README/Confluence) as needed
+- [x] Add pytest-based API tests
+- [x] Add GitHub Actions CI workflow
+- [x] Update documentation (README as needed; Confluence not updated from here)

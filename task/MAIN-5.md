@@ -17,11 +17,12 @@
 - PR #5 currently has only a minimal README whitespace change; implementation specifics are marked **TBD** until code is added to the PR.
 
 ## Notes / Updates
-- _Add progress notes here (commits, decisions, links to artifacts, etc.)._
+- Verified against code: `tests/test_api.py` (pytest + TestClient) covers list/add/edit/delete; `tests/conftest.py` gives each test a temp SQLite file; `.github/workflows/ci.yml` runs Ruff, pytest and Playwright on PRs/pushes to `main` (Python 3.12, `requirements-dev.txt`).
+- Confluence update remains open (cannot be done from the repo).
 
 ## Checklist
-- [ ] Add pytest-based API tests for core CRUD endpoints
-- [ ] Decide/implement DB isolation strategy for tests (e.g., temp SQLite db) (**TBD**)
-- [ ] Add CI quality gate (GitHub Actions) to run tests on PR/push (**TBD**)
-- [ ] Confirm workflow filename, Python versions, and test dependencies (**TBD**)
+- [x] Add pytest-based API tests for core CRUD endpoints
+- [x] Decide/implement DB isolation strategy for tests (e.g., temp SQLite db) (**TBD**)
+- [x] Add CI quality gate (GitHub Actions) to run tests on PR/push (**TBD**)
+- [x] Confirm workflow filename, Python versions, and test dependencies (**TBD**)
 - [ ] Update Confluence page with final implementation details once PR includes code

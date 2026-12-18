@@ -18,8 +18,8 @@ export class BooksApi {
   constructor(private readonly request: APIRequestContext) {}
 
   /** Raw calls: return the response so negative tests can assert status codes. */
-  listRaw(): Promise<APIResponse> {
-    return this.request.get('/api/books');
+  listRaw(query = ''): Promise<APIResponse> {
+    return this.request.get(`/api/books${query}`);
   }
 
   createRaw(payload: unknown): Promise<APIResponse> {

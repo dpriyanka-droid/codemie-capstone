@@ -5,15 +5,25 @@ const message = document.querySelector("#message");
 const formHeading = document.querySelector("#add-heading");
 const submitButton = document.querySelector("#submit-button");
 const cancelButton = document.querySelector("#cancel-button");
+const sortSelect = document.querySelector("#sort");
 
 let editingId = null;
 let extraStatusOption = null;
+
+/** Turn the sort control ("title:desc" or "" for the default) into a query string. */
+function sortQuery() {
+  if (!sortSelect.value) {
+    return "";
+  }
+  const [sort, order] = sortSelect.value.split(":");
+  return `?${new URLSearchParams({ sort, order })}`;
+}
 
 async function loadBooks() {
   bookList.replaceChildren();
 
   try {
-    const response = await fetch("/api/books");
+    const response = await fetch(`/api/books${sortQuery()}`);
     if (!response.ok) {
       throw new Error("Could not load books.");
     }
@@ -186,6 +196,11 @@ form.addEventListener("submit", async (event) => {
   } catch (error) {
     message.textContent = error.message;
   }
+});
+
+sortSelect.addEventListener("change", () => {
+  message.textContent = "";
+  loadBooks();
 });
 
 loadBooks();

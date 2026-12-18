@@ -1,14 +1,27 @@
 import sqlite3
 from contextlib import asynccontextmanager, closing
 from pathlib import Path
+from typing import Annotated, Literal
 
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, HTTPException, Query, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 BASE_DIR = Path(__file__).resolve().parent
 DATABASE_PATH = BASE_DIR / "books.db"
+
+SortField = Literal["title", "author", "status"]
+SortOrder = Literal["asc", "desc"]
+
+# Whitelist of ORDER BY clauses. User input only selects a key; it is never put into SQL.
+# Text columns sort case-insensitively, with the newest book first as a stable tie-breaker.
+ORDER_BY_CLAUSES: dict[tuple[SortField, SortOrder], str] = {
+    (field, order): f"{field} COLLATE NOCASE {order.upper()}, id DESC"
+    for field in ("title", "author", "status")
+    for order in ("asc", "desc")
+}
+DEFAULT_ORDER_BY = "id DESC"
 
 
 def initialize_database() -> None:
@@ -56,11 +69,17 @@ def home() -> FileResponse:
 
 
 @app.get("/api/books")
-def list_books() -> list[dict[str, int | str]]:
+def list_books(
+    sort: Annotated[SortField | None, Query(description="Column to sort by.")] = None,
+    order: Annotated[SortOrder, Query(description="Direction; used only with sort.")] = "asc",
+) -> list[dict[str, int | str]]:
+    """List books newest first, or sorted by `sort` when it is given."""
+    order_by = DEFAULT_ORDER_BY if sort is None else ORDER_BY_CLAUSES[(sort, order)]
     with closing(sqlite3.connect(DATABASE_PATH)) as connection, connection:
         connection.row_factory = sqlite3.Row
+        # order_by comes from the fixed whitelist above, never from request input.
         rows = connection.execute(
-            "SELECT id, title, author, status FROM books ORDER BY id DESC"
+            f"SELECT id, title, author, status FROM books ORDER BY {order_by}"  # noqa: S608
         ).fetchall()
     return [dict(row) for row in rows]
 

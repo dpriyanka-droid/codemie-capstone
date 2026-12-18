@@ -19,7 +19,7 @@ export class BooksPage {
   readonly count: Locator;
   readonly cards: Locator;
   readonly emptyState: Locator;
-  readonly note: Locator;
+  readonly sortSelect: Locator;
 
   constructor(readonly page: Page) {
     this.heading = page.getByRole('heading', { level: 1, name: 'BookManagementApp' });
@@ -33,7 +33,7 @@ export class BooksPage {
     this.count = page.locator('#book-count');
     this.cards = page.getByRole('article');
     this.emptyState = page.getByText('No books yet. Add one above to get started.');
-    this.note = page.getByText('Sorting is not here yet.');
+    this.sortSelect = page.getByLabel('Sort by');
   }
 
   async goto(): Promise<void> {
@@ -81,6 +81,11 @@ export class BooksPage {
 
   async removeBook(title: string): Promise<void> {
     await this.card(title).getByRole('button', { name: 'Remove' }).click();
+  }
+
+  /** Picks a sort option by its visible label, e.g. "Title (Z-A)"; the list reloads. */
+  async sortBy(option: string): Promise<void> {
+    await this.sortSelect.selectOption({ label: option });
   }
 
   /** Titles in display order (top to bottom). */

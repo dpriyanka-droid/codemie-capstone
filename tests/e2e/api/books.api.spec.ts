@@ -27,6 +27,41 @@ test.describe('Books API', { tag: '@api' }, () => {
     });
   });
 
+  test.describe('GET /api/books sorting', () => {
+    test.beforeEach(async ({ booksApi }) => {
+      await booksApi.create({ title: 'banana', author: 'Zed', status: 'Reading' });
+      await booksApi.create({ title: 'Apple', author: 'Yan', status: 'Finished' });
+      await booksApi.create({ title: 'cherry', author: 'Xia', status: 'Want to Read' });
+    });
+
+    const cases: [string, string[]][] = [
+      ['?sort=title', ['Apple', 'banana', 'cherry']],
+      ['?sort=title&order=desc', ['cherry', 'banana', 'Apple']],
+      ['?sort=author', ['cherry', 'Apple', 'banana']],
+      ['?sort=author&order=desc', ['banana', 'Apple', 'cherry']],
+      ['?sort=status', ['Apple', 'banana', 'cherry']],
+      ['?sort=status&order=desc', ['cherry', 'banana', 'Apple']],
+    ];
+    for (const [query, titles] of cases) {
+      test(`orders books for ${query}`, async ({ booksApi }) => {
+        const response = await booksApi.listRaw(query);
+
+        expect(response.status()).toBe(200);
+        const books = await response.json();
+        expect(books.map((book: { title: string }) => book.title)).toEqual(titles);
+      });
+    }
+
+    for (const query of ['?sort=id', '?sort=rating', '?sort=title&order=up', '?sort=title%20DESC,%20id']) {
+      test(`rejects ${query} with 422 and leaves data intact`, async ({ booksApi }) => {
+        const response = await booksApi.listRaw(query);
+
+        expect(response.status()).toBe(422);
+        expect(await booksApi.list()).toHaveLength(3);
+      });
+    }
+  });
+
   test.describe('POST /api/books', () => {
     test('creates a book (201) with a generated integer id', { tag: '@smoke' }, async ({ booksApi }) => {
       const response = await booksApi.createRaw(DUNE);

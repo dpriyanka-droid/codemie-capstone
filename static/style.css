@@ -24,8 +24,7 @@ body {
   margin-bottom: 28px;
 }
 
-.eyebrow,
-.note {
+.eyebrow {
   color: #716e64;
   font-size: 0.9rem;
 }
@@ -192,8 +191,17 @@ button:hover {
   text-align: center;
 }
 
-.note {
-  margin-top: 24px;
+.sort-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  color: #716e64;
+  font-size: 0.9rem;
+}
+
+.sort-control select {
+  width: auto;
 }
 
 @media (max-width: 560px) {
