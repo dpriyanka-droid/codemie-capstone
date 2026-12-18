@@ -974,6 +974,32 @@ test.describe('Book list UI', { tag: '@ui' }, () => {
       expect(await booksApi.list()).toHaveLength(1);
     });
 
+    test('ignores a slow response that arrives after a newer sort was applied', async ({
+      booksPage,
+      booksApi,
+    }) => {
+      await booksApi.create({ title: 'Apple', author: 'Yan' });
+      await booksApi.create({ title: 'banana', author: 'Zed' });
+      await booksPage.goto();
+
+      let releaseSlowRequest!: () => void;
+      const slowRequestReleased = new Promise<void>((resolve) => (releaseSlowRequest = resolve));
+      await booksPage.page.route('**/api/books?sort=title&order=asc', async (route) => {
+        await slowRequestReleased;
+        await route.continue();
+      });
+
+      await booksPage.sortBy('Title (A-Z)');
+      await booksPage.sortBy('Title (Z-A)');
+      await expect.poll(() => booksPage.cardTitles()).toEqual(['banana', 'Apple']);
+
+      releaseSlowRequest();
+      await booksPage.page.waitForLoadState('networkidle');
+
+      expect(await booksPage.cardTitles()).toEqual(['banana', 'Apple']);
+      await expect(booksPage.count).toHaveText('2 books');
+    });
+
     test('changing the sort while editing keeps the edit in progress', async ({ booksPage, booksApi }) => {
       await booksApi.create({ title: 'banana', author: 'Zed' });
       await booksApi.create({ title: 'Apple', author: 'Yan' });

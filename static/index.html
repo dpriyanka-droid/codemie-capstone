@@ -44,7 +44,7 @@
       <section class="list-section" aria-labelledby="books-heading">
         <div class="section-heading">
           <h2 id="books-heading">My books</h2>
-          <span id="book-count" class="count">0 books</span>
+          <span id="book-count" class="count" aria-live="polite">0 books</span>
         </div>
         <label class="sort-control">
           Sort by
@@ -58,7 +58,7 @@
             <option value="status:desc">Status (Z-A)</option>
           </select>
         </label>
-        <div id="book-list" class="book-list" aria-live="polite"></div>
+        <div id="book-list" class="book-list"></div>
       </section>
     </main>
     <script src="/static/app.js" defer></script>

@@ -1,7 +1,7 @@
 import sqlite3
 from contextlib import asynccontextmanager, closing
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
 from fastapi import FastAPI, HTTPException, Query, Response
 from fastapi.responses import FileResponse
@@ -15,11 +15,12 @@ SortField = Literal["title", "author", "status"]
 SortOrder = Literal["asc", "desc"]
 
 # Whitelist of ORDER BY clauses. User input only selects a key; it is never put into SQL.
-# Text columns sort case-insensitively, with the newest book first as a stable tie-breaker.
+# Text columns sort case-insensitively (SQLite's NOCASE folds ASCII letters only), with the
+# newest book first as a stable tie-breaker.
 ORDER_BY_CLAUSES: dict[tuple[SortField, SortOrder], str] = {
     (field, order): f"{field} COLLATE NOCASE {order.upper()}, id DESC"
-    for field in ("title", "author", "status")
-    for order in ("asc", "desc")
+    for field in get_args(SortField)
+    for order in get_args(SortOrder)
 }
 DEFAULT_ORDER_BY = "id DESC"
 

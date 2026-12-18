@@ -19,8 +19,10 @@ function sortQuery() {
   return `?${new URLSearchParams({ sort, order })}`;
 }
 
+let latestLoadId = 0;
+
 async function loadBooks() {
-  bookList.replaceChildren();
+  const loadId = ++latestLoadId;
 
   try {
     const response = await fetch(`/api/books${sortQuery()}`);
@@ -29,14 +31,18 @@ async function loadBooks() {
     }
 
     const books = await response.json();
-    bookCount.textContent = `${books.length} ${books.length === 1 ? "book" : "books"}`;
+    if (loadId !== latestLoadId) {
+      // A newer load was started while this one was in flight; let it update the page.
+      return;
+    }
+
+    const cards = document.createDocumentFragment();
 
     if (books.length === 0) {
       const emptyState = document.createElement("p");
       emptyState.className = "empty-state";
       emptyState.textContent = "No books yet. Add one above to get started.";
-      bookList.append(emptyState);
-      return;
+      cards.append(emptyState);
     }
 
     for (const book of books) {
@@ -72,10 +78,15 @@ async function loadBooks() {
       actions.append(editButton, deleteButton);
 
       card.append(details, actions);
-      bookList.append(card);
+      cards.append(card);
     }
+
+    bookCount.textContent = `${books.length} ${books.length === 1 ? "book" : "books"}`;
+    bookList.replaceChildren(cards);
   } catch (error) {
-    message.textContent = error.message;
+    if (loadId === latestLoadId) {
+      message.textContent = error.message;
+    }
   }
 }
 
