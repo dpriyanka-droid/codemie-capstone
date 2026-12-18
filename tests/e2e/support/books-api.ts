@@ -7,11 +7,11 @@ export interface Book {
   status: string;
 }
 
-export interface NewBook {
+export type NewBook = {
   title: string;
   author: string;
   status?: string;
-}
+};
 
 /** Thin wrapper over the REST API, used for test data setup/teardown and API specs. */
 export class BooksApi {
