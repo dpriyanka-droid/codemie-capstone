@@ -62,6 +62,126 @@ test.describe('Books API', { tag: '@api' }, () => {
     }
   });
 
+  test.describe('GET /api/books sorting edge cases', () => {
+    test('returns an empty array for every sort option when there are no books', async ({ booksApi }) => {
+      for (const query of ['?sort=title', '?sort=author&order=desc', '?sort=status&order=asc']) {
+        const response = await booksApi.listRaw(query);
+
+        expect(response.status(), query).toBe(200);
+        expect(await response.json(), query).toEqual([]);
+      }
+    });
+
+    test('sorts text case-insensitively on title, author and status', async ({ booksApi }) => {
+      await booksApi.create({ title: 'b lower', author: 'b lower', status: 'b lower' });
+      await booksApi.create({ title: 'A UPPER', author: 'A UPPER', status: 'A UPPER' });
+      await booksApi.create({ title: 'c lower', author: 'C UPPER', status: 'C UPPER' });
+
+      for (const field of ['title', 'author', 'status'] as const) {
+        const asc = await (await booksApi.listRaw(`?sort=${field}`)).json();
+        expect(asc.map((book: { title: string }) => book.title), field).toEqual(['A UPPER', 'b lower', 'c lower']);
+
+        const desc = await (await booksApi.listRaw(`?sort=${field}&order=desc`)).json();
+        expect(desc.map((book: { title: string }) => book.title), field).toEqual(['c lower', 'b lower', 'A UPPER']);
+      }
+    });
+
+    test('treats titles that differ only by case as ties and puts the newest first', async ({ booksApi }) => {
+      const older = await booksApi.create({ title: 'dune', author: 'Older' });
+      const newer = await booksApi.create({ title: 'DUNE', author: 'Newer' });
+
+      for (const query of ['?sort=title', '?sort=title&order=desc']) {
+        expect(await (await booksApi.listRaw(query)).json(), query).toEqual([newer, older]);
+      }
+    });
+
+    test('breaks ties on author and status by newest first in both directions', async ({ booksApi }) => {
+      const first = await booksApi.create({ title: 'One', author: 'Same', status: 'Reading' });
+      const second = await booksApi.create({ title: 'Two', author: 'Same', status: 'Reading' });
+      const third = await booksApi.create({ title: 'Three', author: 'Same', status: 'Reading' });
+
+      for (const query of ['?sort=author', '?sort=author&order=desc', '?sort=status', '?sort=status&order=desc']) {
+        expect(await (await booksApi.listRaw(query)).json(), query).toEqual([third, second, first]);
+      }
+    });
+
+    test('returns the same books and fields as the default listing, only reordered', async ({ booksApi }) => {
+      await booksApi.create({ title: 'banana', author: 'Zed', status: 'Reading' });
+      await booksApi.create({ title: 'Apple', author: 'Yan', status: 'Finished' });
+      const defaultList = await booksApi.list();
+
+      const sorted = await (await booksApi.listRaw('?sort=title')).json();
+
+      expect(sorted).toHaveLength(defaultList.length);
+      expect(sorted).toEqual(expect.arrayContaining(defaultList));
+      expect(Object.keys(sorted[0]).sort()).toEqual(['author', 'id', 'status', 'title']);
+    });
+
+    test('ignores order when sort is absent and keeps newest first', async ({ booksApi }) => {
+      const first = await booksApi.create({ title: 'Zeta', author: 'A' });
+      const second = await booksApi.create({ title: 'Alpha', author: 'B' });
+
+      for (const query of ['?order=asc', '?order=desc']) {
+        const response = await booksApi.listRaw(query);
+
+        expect(response.status(), query).toBe(200);
+        expect(await response.json(), query).toEqual([second, first]);
+      }
+    });
+
+    test('still validates order when sort is absent (422)', async ({ booksApi }) => {
+      await booksApi.create(DUNE);
+
+      for (const query of ['?order=up', '?order=', '?order=DESC']) {
+        expect((await booksApi.listRaw(query)).status(), query).toBe(422);
+      }
+      expect(await booksApi.list()).toHaveLength(1);
+    });
+
+    test('rejects blank and wrongly cased sort and order values with 422', async ({ booksApi }) => {
+      await booksApi.create(DUNE);
+
+      for (const query of ['?sort=', '?sort=Title', '?sort=AUTHOR', '?sort=title&order=ASC', '?sort=title&order=']) {
+        expect((await booksApi.listRaw(query)).status(), query).toBe(422);
+      }
+      expect(await booksApi.list()).toHaveLength(1);
+    });
+
+    test('reports which query parameter is invalid in the 422 body', async ({ booksApi }) => {
+      const badSort = await (await booksApi.listRaw('?sort=id')).json();
+      expect(badSort.detail[0].loc).toEqual(['query', 'sort']);
+
+      const badOrder = await (await booksApi.listRaw('?sort=title&order=up')).json();
+      expect(badOrder.detail[0].loc).toEqual(['query', 'order']);
+    });
+
+    test('reflects edits and deletions in the sorted order', async ({ booksApi }) => {
+      const banana = await booksApi.create({ title: 'banana', author: 'A' });
+      const apple = await booksApi.create({ title: 'Apple', author: 'B' });
+      const cherry = await booksApi.create({ title: 'cherry', author: 'C' });
+
+      const renamed = await booksApi.update(cherry.id, { title: 'aardvark', author: 'C' });
+      const afterEdit = await (await booksApi.listRaw('?sort=title')).json();
+      expect(afterEdit).toEqual([renamed, apple, banana]);
+
+      await booksApi.remove(apple.id);
+      const afterDelete = await (await booksApi.listRaw('?sort=title&order=desc')).json();
+      expect(afterDelete).toEqual([banana, renamed]);
+    });
+
+    test('documents sort and order with their allowed values in the OpenAPI schema', async ({ request }) => {
+      const schema = await (await request.get('/openapi.json')).json();
+      const params: { name: string; schema: { enum?: string[]; anyOf?: { enum?: string[] }[] } }[] =
+        schema.paths['/api/books'].get.parameters;
+      const byName = Object.fromEntries(params.map((param) => [param.name, param]));
+
+      const sortValues =
+        byName.sort.schema.enum ?? byName.sort.schema.anyOf?.find((option) => option.enum)?.enum;
+      expect([...(sortValues ?? [])].sort()).toEqual(['author', 'status', 'title']);
+      expect([...(byName.order.schema.enum ?? [])].sort()).toEqual(['asc', 'desc']);
+    });
+  });
+
   test.describe('POST /api/books', () => {
     test('creates a book (201) with a generated integer id', { tag: '@smoke' }, async ({ booksApi }) => {
       const response = await booksApi.createRaw(DUNE);

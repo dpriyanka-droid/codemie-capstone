@@ -851,4 +851,146 @@ test.describe('Book list UI', { tag: '@ui' }, () => {
       await expect(booksPage.sortSelect).toHaveValue('title:asc');
     });
   });
+
+  test.describe('sorting: edge cases', () => {
+    test('keeps the chosen sort after editing a book that moves to another position', async ({
+      booksPage,
+      booksApi,
+    }) => {
+      await booksApi.create({ title: 'banana', author: 'Zed' });
+      await booksApi.create({ title: 'Apple', author: 'Yan' });
+      await booksApi.create({ title: 'cherry', author: 'Xia' });
+      await booksPage.goto();
+      await booksPage.sortBy('Title (A-Z)');
+      await expect.poll(() => booksPage.cardTitles()).toEqual(['Apple', 'banana', 'cherry']);
+
+      await booksPage.editBook('cherry', { title: 'aardvark', author: 'Xia' });
+
+      await expect.poll(() => booksPage.cardTitles()).toEqual(['aardvark', 'Apple', 'banana']);
+      await expect(booksPage.sortSelect).toHaveValue('title:asc');
+      await expect(booksPage.formHeading('Add a book')).toBeVisible();
+    });
+
+    test('keeps a descending author sort across add, edit and remove', async ({ booksPage, booksApi }) => {
+      await booksApi.create({ title: 'One', author: 'Bea' });
+      await booksApi.create({ title: 'Two', author: 'Cal' });
+      await booksPage.goto();
+      await booksPage.sortBy('Author (Z-A)');
+      await expect.poll(() => booksPage.cardTitles()).toEqual(['Two', 'One']);
+
+      await booksPage.addBook({ title: 'Three', author: 'Abe' });
+      await expect.poll(() => booksPage.cardTitles()).toEqual(['Two', 'One', 'Three']);
+
+      await booksPage.editBook('Three', { title: 'Three', author: 'Zoe' });
+      await expect.poll(() => booksPage.cardTitles()).toEqual(['Three', 'Two', 'One']);
+
+      await booksPage.removeBook('Two');
+      await expect.poll(() => booksPage.cardTitles()).toEqual(['Three', 'One']);
+      await expect(booksPage.sortSelect).toHaveValue('author:desc');
+    });
+
+    test('shows the empty state for any sort option and keeps it when the first book is added', async ({
+      booksPage,
+    }) => {
+      await booksPage.goto();
+
+      await booksPage.sortBy('Status (Z-A)');
+
+      await expect(booksPage.emptyState).toBeVisible();
+      await expect(booksPage.count).toHaveText('0 books');
+      await expect(booksPage.sortSelect).toHaveValue('status:desc');
+
+      await booksPage.addBook(DUNE);
+
+      await expect(booksPage.card(DUNE.title)).toBeVisible();
+      await expect(booksPage.count).toHaveText('1 book');
+      await expect(booksPage.sortSelect).toHaveValue('status:desc');
+    });
+
+    test('sorts case-insensitively and puts the newest first for equal titles', async ({
+      booksPage,
+      booksApi,
+    }) => {
+      await booksApi.create({ title: 'zebra', author: 'A' });
+      await booksApi.create({ title: 'Mango', author: 'Older' });
+      await booksApi.create({ title: 'mango', author: 'Newer' });
+      await booksPage.goto();
+
+      await booksPage.sortBy('Title (A-Z)');
+
+      await expect.poll(() => booksPage.cardTitles()).toEqual(['mango', 'Mango', 'zebra']);
+      await expect(booksPage.cards.first()).toContainText('by Newer');
+
+      await booksPage.sortBy('Title (Z-A)');
+
+      await expect.poll(() => booksPage.cardTitles()).toEqual(['zebra', 'mango', 'Mango']);
+      await expect(booksPage.cards.nth(1)).toContainText('by Newer');
+    });
+
+    test('requests the list with the matching sort and order query', async ({ booksPage, booksApi }) => {
+      await booksApi.create(DUNE);
+      const requests: string[] = [];
+      booksPage.page.on('request', (request) => {
+        const url = new URL(request.url());
+        if (url.pathname === '/api/books' && request.method() === 'GET') {
+          requests.push(url.search);
+        }
+      });
+
+      await booksPage.goto();
+      await booksPage.sortBy('Author (Z-A)');
+      await expect.poll(() => requests).toEqual(['', '?sort=author&order=desc']);
+
+      await booksPage.sortBy('Newest first');
+      await expect.poll(() => requests).toEqual(['', '?sort=author&order=desc', '']);
+    });
+
+    test('clears a previous message when the sort changes', async ({ booksPage, booksApi }) => {
+      await booksApi.create(DUNE);
+      await booksPage.goto();
+      await booksPage.addBook({ title: '   ', author: 'Someone' });
+      await expect(booksPage.message).toHaveText('Title and author are required.');
+
+      await booksPage.sortBy('Title (A-Z)');
+
+      await expect(booksPage.message).toBeEmpty();
+      await expect(booksPage.card(DUNE.title)).toBeVisible();
+    });
+
+    test('shows an error and keeps the selected option when a sorted load fails', async ({
+      booksPage,
+      booksApi,
+    }) => {
+      await booksApi.create(DUNE);
+      await booksPage.goto();
+      await booksPage.page.route('**/api/books?sort=*', (route) =>
+        route.fulfill({ status: 500, json: { detail: 'boom' } }),
+      );
+
+      await booksPage.sortBy('Title (Z-A)');
+
+      await expect(booksPage.message).toHaveText('Could not load books.');
+      await expect(booksPage.sortSelect).toHaveValue('title:desc');
+      expect(await booksApi.list()).toHaveLength(1);
+    });
+
+    test('changing the sort while editing keeps the edit in progress', async ({ booksPage, booksApi }) => {
+      await booksApi.create({ title: 'banana', author: 'Zed' });
+      await booksApi.create({ title: 'Apple', author: 'Yan' });
+      await booksPage.goto();
+      await booksPage.startEdit('banana');
+      await booksPage.titleInput.fill('blueberry');
+
+      await booksPage.sortBy('Title (A-Z)');
+
+      await expect.poll(() => booksPage.cardTitles()).toEqual(['Apple', 'banana']);
+      await expect(booksPage.formHeading('Edit book')).toBeVisible();
+      await expect(booksPage.titleInput).toHaveValue('blueberry');
+
+      await booksPage.saveButton.click();
+
+      await expect.poll(() => booksPage.cardTitles()).toEqual(['Apple', 'blueberry']);
+      await expect(booksPage.sortSelect).toHaveValue('title:asc');
+    });
+  });
 });
