@@ -7,4 +7,5 @@
 - Added SQLite database initialization and persistent book storage.
 - Added basic error messages and responsive styling.
 - Verified SQLite route flows, Python syntax, and JavaScript syntax.
-- Editing and sorting have not been implemented.
+- Added book editing (`PUT /api/books/{book_id}` and an Edit/Save/Cancel flow in the form).
+- Added optional sorting on `GET /api/books` (`sort` = title/author/status, `order` = asc/desc, validated with 422 on unknown values) and a "Sort by" control in the UI, with pytest and Playwright coverage.
